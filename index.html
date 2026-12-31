@@ -592,6 +592,13 @@
           <a href="tel:+79536920399">+7&nbsp;(953)&nbsp;692&#8209;03&#8209;99</a>
         </div>
         <p class="footer__copy">© 2026 Прозоров в&nbsp;деле</p>
+        <div class="footer__legal">
+          <a href="privacy.html">Политика обработки персональных данных</a>
+          <a href="consent.html">Согласие на обработку данных</a>
+          <a href="cookies.html">Политика cookie</a>
+          <a href="terms.html">Пользовательское соглашение</a>
+          <button class="footer__cookie-link" type="button" data-cookie-open>Настройки cookie</button>
+        </div>
         <p class="footer__made">Разработка сайта - <a href="https://sitesanddesign.ru" target="_blank" rel="noopener">СайтыиДизайн.рф</a></p>
       </footer>
     </div>
@@ -626,9 +633,14 @@
         <span>Что нужно сделать?</span>
         <textarea name="task" rows="2" placeholder="Например: поклеить обои в&nbsp;комнате 18&nbsp;м²"></textarea>
       </label>
+      <label class="check">
+        <input type="checkbox" name="consent" required>
+        <span>Даю согласие на&nbsp;обработку персональных данных в&nbsp;соответствии с&nbsp;<a href="privacy.html" target="_blank" rel="noopener">Политикой</a> и&nbsp;<a href="consent.html" target="_blank" rel="noopener">Согласием</a>.</span>
+      </label>
       <p class="form__error" id="form-error" role="alert" hidden>Заполните имя и&nbsp;телефон, чтобы я&nbsp;мог связаться с&nbsp;вами.</p>
+      <p class="form__error" id="consent-error" role="alert" hidden>Подтвердите согласие на&nbsp;обработку персональных данных.</p>
       <button class="btn btn--primary btn--lg" type="submit">Отправить заявку</button>
-      <p class="form__note">Или позвоните: <a href="tel:+79536920399">+7&nbsp;(953)&nbsp;692&#8209;03&#8209;99</a>. Нажимая кнопку, вы соглашаетесь на&nbsp;обработку персональных данных.</p>
+      <p class="form__note">Или позвоните: <a href="tel:+79536920399">+7&nbsp;(953)&nbsp;692&#8209;03&#8209;99</a>. Данные используются только для&nbsp;связи по&nbsp;вашей заявке.</p>
     </form>
     <div class="modal__success" id="measure-success" hidden>
       <span class="modal__check" aria-hidden="true">
@@ -683,12 +695,20 @@
 </div>
 
 <!-- Cookie-уведомление -->
-<div class="cookie" id="cookie" role="region" aria-label="Уведомление о cookie" hidden>
-  <p>Сайт использует cookie, чтобы работать корректно.</p>
-  <button class="btn btn--primary btn--sm" type="button" id="cookie-ok">Хорошо</button>
+<div class="cookie" id="cookie" role="dialog" aria-labelledby="cookie-title" aria-describedby="cookie-text" hidden>
+  <div class="cookie__content">
+    <p class="cookie__title" id="cookie-title">Мы используем файлы cookie</p>
+    <p id="cookie-text">Необходимые cookie и localStorage обеспечивают работу сайта. Другие cookie подключаются только с вашего согласия. Подробнее - в <a href="cookies.html">Политике использования cookie</a>.</p>
+  </div>
+  <div class="cookie__actions">
+    <button class="btn btn--primary btn--sm" type="button" data-cookie-action="all">Принять все</button>
+    <button class="btn btn--ghost btn--sm" type="button" data-cookie-action="necessary">Только необходимые</button>
+    <a class="cookie__settings" href="cookies.html">Настройки cookie</a>
+  </div>
 </div>
 
 <script src="js/galleries.js"></script>
+<script src="js/cookie.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

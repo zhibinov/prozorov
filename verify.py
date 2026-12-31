@@ -92,6 +92,46 @@ def static_checks(url):
           "https://vk.ru/reviews-236517198" in html and "avito.ru/user/ff8417831c1816ed9ea5d39f67abb1f7/profile" in html)
     check("no letter avatars left", "avatar--initials" not in html and html.count('images/avatars/') == 9,
           f"{html.count('images/avatars/')} avatar photos")
+    check("consent checkbox present and unchecked",
+          'name="consent"' in html and 'required' in re.search(r'<input[^>]*name="consent"[^>]*>', html).group(0)
+          and 'checked' not in re.search(r'<input[^>]*name="consent"[^>]*>', html).group(0)
+          and 'href="privacy.html"' in html and 'href="consent.html"' in html)
+    check("cookie actions all/necessary present",
+          'data-cookie-action="all"' in html and 'data-cookie-action="necessary"' in html
+          and 'data-cookie-open' in html and 'href="cookies.html"' in html)
+    check("legal footer links present",
+          all(f'href="{p}"' in html for p in ("privacy.html", "consent.html", "cookies.html", "terms.html")))
+    check("cookie.js included", 'src="js/cookie.js"' in html)
+
+    legal_pages = {
+        "privacy.html": ["152-ФЗ", "Прозоров Сергей", "Театральная площадь", "10 рабочих дней", "GitHub Pages"],
+        "consent.html": ["согласие", "Прозоров", "отзыв", "30 дней", "чекбокс"],
+        "cookies.html": ["prozarov_cookie_consent_v1", "Принять все", "Только необходимые", "Настройки cookie"],
+        "terms.html": ["публичной офертой", "Пользовательское соглашение", "интеллектуальной", "Персональные данные"],
+    }
+    for page, needles in legal_pages.items():
+        p = BASE / page
+        if not p.exists():
+            check(f"legal page {page} exists", False)
+            continue
+        h = p.read_text(encoding="utf-8")
+        check(f"legal page {page} exists", True)
+        check(f"legal {page} lang/title/description/h1",
+              '<html lang="ru">' in h and "<title>" in h and 'name="description"' in h and len(re.findall(r"<h1[ >]", h)) == 1)
+        check(f"legal {page} required content", all(n.lower() in h.lower() for n in needles), [n for n in needles if n.lower() not in h.lower()])
+        check(f"legal {page} local assets exist",
+              all((BASE / a).exists() for a in re.findall(r'(?:src|href)="((?!https?:|#|tel:|mailto:)[^"]+)"', h)))
+        check(f"legal {page} target blank rel noopener",
+              all('rel="noopener"' in a for a in re.findall(r"<a\b[^>]*target=\"_blank\"[^>]*>", h)))
+        check(f"legal {page} no external assets",
+              not re.search(r'(?:href|src)="https?://(?!vk\.ru|vk\.me|wa\.me|(?:www\.)?avito\.ru|sitesanddesign\.ru|zhibinov\.github\.io)', h))
+        check(f"legal {page} cookie banner + script",
+              'data-cookie-action="all"' in h and 'data-cookie-action="necessary"' in h and 'src="js/cookie.js"' in h)
+        check(f"legal {page} no emoji/long dashes",
+              not re.search(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", h)
+              and not re.search(r"[\u2014\u2013\u2192\u2190\u21d2]", re.sub(r"<[^>]+>", " ", h)))
+        check(f"legal {page} footer cross-links",
+              all(f'href="{q}"' in h for q in ("privacy.html", "consent.html", "cookies.html", "terms.html")))
 
 
 def prepare_page(pg, url, width):
@@ -99,7 +139,7 @@ def prepare_page(pg, url, width):
     pg.wait_for_timeout(400)
     pg.evaluate("document.documentElement.style.scrollBehavior = 'auto'")
     try:
-        pg.click("#cookie-ok", timeout=900)
+        pg.click('#cookie [data-cookie-action="necessary"]', timeout=900)
     except Exception:
         pass
     # прокрутить, чтобы подгрузились lazy-картинки и сработали reveal
@@ -274,7 +314,7 @@ def interaction_checks(browser, url):
         pg.goto(url, wait_until="networkidle", timeout=90000)
         pg.wait_for_timeout(300)
         pg.evaluate("document.documentElement.style.scrollBehavior = 'auto'")
-        try: pg.click("#cookie-ok", timeout=900)
+        try: pg.click('#cookie [data-cookie-action="necessary"]', timeout=900)
         except Exception: pass
 
         # карточки кликабельны целиком
@@ -380,6 +420,10 @@ def interaction_checks(browser, url):
         pg.fill("#measure-form input[name=name]", "Павел")
         pg.fill("#measure-form input[name=phone]", "9536920399")
         pg.click("#measure-form button[type=submit]")
+        pg.wait_for_timeout(150)
+        check(f"{w}px consent required", pg.is_visible("#consent-error") and pg.is_visible("#measure-form"))
+        pg.check("#measure-form input[name=consent]")
+        pg.click("#measure-form button[type=submit]")
         pg.wait_for_timeout(200)
         check(f"{w}px modal success shown", pg.is_visible("#measure-success") and not pg.is_visible("#measure-form"))
         pg.click("#measure-success [data-modal-close]")
@@ -415,7 +459,7 @@ def interaction_checks(browser, url):
         pg.goto(url, wait_until="networkidle", timeout=90000)
         pg.wait_for_timeout(300)
         pg.evaluate("document.documentElement.style.scrollBehavior = 'auto'")
-        try: pg.click("#cookie-ok", timeout=900)
+        try: pg.click('#cookie [data-cookie-action="necessary"]', timeout=900)
         except Exception: pass
         pg.click(".header .burger")
         pg.wait_for_timeout(350)
@@ -435,12 +479,25 @@ def interaction_checks(browser, url):
     pg.goto(url, wait_until="networkidle", timeout=90000)
     pg.wait_for_timeout(1600)
     check("cookie notice appears", pg.is_visible("#cookie"))
-    pg.click("#cookie-ok")
+    check("cookie choices visible",
+          pg.is_visible('#cookie [data-cookie-action="all"]') and pg.is_visible('#cookie [data-cookie-action="necessary"]')
+          and pg.is_visible("#cookie .cookie__settings"))
+    pg.click('#cookie [data-cookie-action="necessary"]')
     pg.wait_for_timeout(200)
     check("cookie notice hides", not pg.is_visible("#cookie"))
+    check("cookie necessary stored",
+          pg.evaluate("(() => { try { return JSON.parse(localStorage.getItem('prozarov_cookie_consent_v1')).value === 'necessary'; } catch (e) { return false; } })()")
+          and pg.evaluate("document.documentElement.getAttribute('data-cookie-consent')") == "necessary")
     pg.reload(wait_until="networkidle")
     pg.wait_for_timeout(1800)
     check("cookie notice stays hidden after reload", not pg.is_visible("#cookie"))
+    pg.click(".footer [data-cookie-open]")
+    pg.wait_for_timeout(200)
+    check("cookie settings reopens banner", pg.is_visible("#cookie"))
+    pg.click('#cookie [data-cookie-action="all"]')
+    pg.wait_for_timeout(200)
+    check("cookie all stored",
+          pg.evaluate("(() => { try { return JSON.parse(localStorage.getItem('prozarov_cookie_consent_v1')).value === 'all'; } catch (e) { return false; } })()"))
     ctx.close()
 
     # ---------- шапка при скролле + скрытие по ширине ----------
@@ -462,6 +519,39 @@ def interaction_checks(browser, url):
     ctx.close()
 
 
+def legal_page_checks(browser, url):
+    root = url.rsplit("/", 1)[0] + "/"
+    pages = ["privacy.html", "consent.html", "cookies.html", "terms.html"]
+    for w in (320, 390, 768, 1440):
+        for page in pages:
+            ctx = browser.new_context(viewport={"width": w, "height": 900 if w > 600 else 844}, locale="ru-RU")
+            pg = ctx.new_page()
+            errors = []
+            pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.goto(root + page, wait_until="networkidle", timeout=90000)
+            pg.wait_for_timeout(300)
+            try:
+                pg.click('#cookie [data-cookie-action="necessary"]', timeout=900)
+            except Exception:
+                pass
+            m = pg.evaluate("""() => {
+              const root = document.documentElement;
+              const broken = [...document.images].filter(i => !i.complete || !i.naturalWidth).map(i => i.getAttribute('src'));
+              return {
+                sw: root.scrollWidth, cw: root.clientWidth,
+                h1: document.querySelectorAll('h1').length,
+                broken, fonts: document.fonts.status,
+                text: document.body.innerText
+              };
+            }""")
+            tag = f"{page} {w}px"
+            check(f"{tag} no horizontal scroll", m["sw"] <= m["cw"] + 1, f"{m['sw']}/{m['cw']}")
+            check(f"{tag} h1 and assets", m["h1"] == 1 and not m["broken"] and m["fonts"] == "loaded", m["broken"])
+            check(f"{tag} no js errors", not errors, errors[:2])
+            check(f"{tag} policy text visible", "Прозоров" in m["text"] and "персональных данных" in m["text"].lower())
+            ctx.close()
+
+
 def main():
     srv, url = start_server()
     static_checks(url)
@@ -469,6 +559,7 @@ def main():
         browser = p.chromium.launch()
         layout_checks(browser, url)
         interaction_checks(browser, url)
+        legal_page_checks(browser, url)
         browser.close()
     srv.shutdown()
     print("\nTOTAL FAILS:", len(FAILS), FAILS if FAILS else "ALL GREEN")

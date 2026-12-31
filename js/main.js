@@ -122,6 +122,7 @@
   var form = $("#measure-form");
   var success = $("#measure-success");
   var errorBox = $("#form-error");
+  var consentBox = $("#consent-error");
   var lastFocused = null;
 
   function openModal() {
@@ -134,6 +135,7 @@
       success.hidden = true;
     }
     if (errorBox) errorBox.hidden = true;
+    if (consentBox) consentBox.hidden = true;
     var firstInput = form ? $("input", form) : null;
     window.setTimeout(function () {
       if (firstInput) firstInput.focus();
@@ -164,24 +166,49 @@
       errorBox.hidden = true;
     }
   }
+  function setConsentError(text) {
+    if (!consentBox) return;
+    if (text) {
+      consentBox.textContent = text;
+      consentBox.hidden = false;
+    } else {
+      consentBox.hidden = true;
+    }
+  }
 
   if (form) {
     form.addEventListener("submit", function (e) {
       e.preventDefault();
       var name = form.elements.name;
       var phone = form.elements.phone;
+      var consent = form.elements.consent;
       var digits = (phone.value || "").replace(/\D/g, "");
       if (!name.value.trim() || digits.length < 10) {
         setError("Заполните имя и телефон, чтобы я мог связаться с вами.");
+        setConsentError("");
         (!name.value.trim() ? name : phone).focus();
         return;
       }
+      if (!consent || !consent.checked) {
+        setError("");
+        setConsentError("Подтвердите согласие на обработку персональных данных.");
+        if (consent) consent.focus();
+        return;
+      }
       setError("");
+      setConsentError("");
       form.hidden = true;
       if (success) success.hidden = false;
       var okBtn = success ? $("button", success) : null;
       if (okBtn) okBtn.focus();
     });
+
+    var consentInput = form.elements.consent;
+    if (consentInput) {
+      consentInput.addEventListener("change", function () {
+        if (consentInput.checked) setConsentError("");
+      });
+    }
 
     var phoneInput = form.elements.phone;
     if (phoneInput) {
@@ -404,21 +431,4 @@
     if (menu && menu.classList.contains("is-open")) closeMenu();
   });
 
-  /* ---------- Cookie ---------- */
-  var cookie = $("#cookie");
-  if (cookie) {
-    var KEY = "prozarov_cookie_ok";
-    var accepted = false;
-    try { accepted = window.localStorage.getItem(KEY) === "1"; } catch (err) {}
-    if (!accepted) {
-      window.setTimeout(function () { cookie.hidden = false; }, 1200);
-    }
-    var ok = $("#cookie-ok");
-    if (ok) {
-      ok.addEventListener("click", function () {
-        cookie.hidden = true;
-        try { window.localStorage.setItem(KEY, "1"); } catch (err) {}
-      });
-    }
-  }
 })();
