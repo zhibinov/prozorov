@@ -57,7 +57,7 @@ def static_checks(url):
     check("img alt attributes", all(re.search(r'\balt="[^"]*"', tag) for tag in imgs), f"{len(imgs)} imgs")
     blanks = re.findall(r"<a\b[^>]*target=\"_blank\"[^>]*>", html)
     check("target=_blank rel=noopener", all('rel="noopener"' in a for a in blanks), f"{len(blanks)} links")
-    check("no external css/js/fonts", not re.search(r'(href|src)="https?://(?!vk\.ru|vk\.me|wa\.me|sitesanddesign\.ru)', html))
+    check("no external css/js/fonts", not re.search(r'(href|src)="https?://(?!vk\.ru|vk\.me|wa\.me|(?:www\.)?avito\.ru|sitesanddesign\.ru)', html))
     check("developer signature link", re.search(r'<a href="https://sitesanddesign\.ru/?" target="_blank" rel="noopener">СайтыиДизайн\.рф</a>', html) is not None)
     check("phone unbreakable", "+7&nbsp;(953)&nbsp;692&#8209;03&#8209;99" in html)
     check("local assets exist",
@@ -66,7 +66,9 @@ def static_checks(url):
     check("json-ld valid", bool(json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1))))
     check("no emoji in html", not re.search(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", html))
     gl = (BASE / "js" / "galleries.js").read_text(encoding="utf-8")
-    check("site works without VK links", not re.search(r"https?://(vk\.ru|vk\.com|vk\.me)", html + gl + js))
+    vk_urls = re.findall(r"https?://(?:vk\.ru|vk\.com|vk\.me)[^\"'<\s]*", html + gl + js)
+    check("only VK reviews link allowed",
+          bool(vk_urls) and all(u.rstrip("/") == "https://vk.ru/reviews-236517198" for u in vk_urls), vk_urls)
     gal_files = re.findall(r'"(?:src|thumb|poster)":\s*"([^"]+)"', gl)
     check("all gallery media exist", all((BASE / f).exists() for f in gal_files), f"{len(set(gal_files))} files")
     check("no empty gallery media", not re.search(r'"src":\s*""', gl))
@@ -75,6 +77,21 @@ def static_checks(url):
     text = re.sub(r"<[^>]+>", " ", body)
     check("no long dash/arrow chars in html text", not re.search(r"[\u2014\u2013\u2192\u2190\u21d2]", text))
     check("no double spaces in visible text markers", "&nbsp;&nbsp;" not in text)
+    vk_reviews = ["Анастасия Кирилловых", "Ольга Одинцова", "Ольга Широкова", "Анастасия Столбова", "Ирина Русских", "Вера Рубцова"]
+    avito_reviews = ["Олег Рихтер", "Елена", "Григорий", "Татьяна", "Анастасия", "Светлана", "Ирина"]
+    review_cards = re.findall(r'<article class="review\b', html)
+    check("all 13 reviews present",
+          all(name in html for name in vk_reviews + avito_reviews) and len(review_cards) == 13,
+          f"{len(review_cards)} review cards")
+    shots = len(re.findall(r'class="review__shot["\s]', html)) + len(re.findall(r'class="review__proof"', html))
+    lb_links = len(re.findall(r'data-lightbox(?=[\s>])', html))
+    check("all reviews have screenshots", shots == 13 and lb_links == 13, f"{shots} screenshots, {lb_links} lightbox links")
+    check("non-repair Avito reviews filtered out",
+          not any(x in html for x in ["Семён Левский", "where's nice", "kaikaixx", "Usoso"]))
+    check("review source links present",
+          "https://vk.ru/reviews-236517198" in html and "avito.ru/user/ff8417831c1816ed9ea5d39f67abb1f7/profile" in html)
+    check("no letter avatars left", "avatar--initials" not in html and html.count('images/avatars/') == 9,
+          f"{html.count('images/avatars/')} avatar photos")
 
 
 def prepare_page(pg, url, width):
@@ -146,11 +163,26 @@ def layout_checks(browser, url):
             const fs = parseFloat(getComputedStyle(el).fontSize); const r = el.getBoundingClientRect();
             if (r.height > fs * 1.55) phoneBad.push(el.textContent.trim());
           });
+          const dateBad = [];
+          document.querySelectorAll('.review__author span').forEach(el => {
+            if (!vis(el)) return;
+            const lh = parseFloat(getComputedStyle(el).lineHeight); const r = el.getBoundingClientRect();
+            if (r.height > lh * 1.45 || el.scrollWidth > el.clientWidth + 1) dateBad.push(el.textContent.trim());
+          });
+          const footerBad = [];
+          document.querySelectorAll('.review__footer--plain').forEach(f => {
+            const av = f.querySelector('.avatar'), au = f.querySelector('.review__author');
+            if (!av || !au || !vis(av) || !vis(au)) return;
+            const ra = av.getBoundingClientRect(), rb = au.getBoundingClientRect();
+            const sameLine = rb.left >= ra.right - 1 && Math.abs((ra.top + ra.bottom) / 2 - (rb.top + rb.bottom) / 2) <= ra.height / 2 + 2;
+            if (getComputedStyle(f).flexWrap !== 'nowrap' || !sameLine) footerBad.push((au.querySelector('b') || {}).textContent || '?');
+          });
           const broken = [...document.images].filter(i => vis(i) && (!i.complete || !i.naturalWidth)).map(i => i.getAttribute('src'));
           const pairOverlap = [];
           const pairs = [
             ['.hero__content', '.hero__visual'], ['.feature__media', '.feature__body'],
             ['.price-band__head', '.price-list'], ['.reviews__grid > .review--main', '.reviews__side'],
+            ['.reviews__side', '.reviews__row'], ['.reviews__grid > .review--main', '.reviews__row'],
             ['.contact__text', '.contact__actions'], ['.section-head', '.feature'],
             ['.section-head', '.reviews__grid'], ['.contact__inner', '.footer']
           ];
@@ -164,7 +196,7 @@ def layout_checks(browser, url):
           const root = document.documentElement;
           return {
             sw: root.scrollWidth, cw, sh: root.scrollHeight,
-            over: over.slice(0, 8), clipped: [...new Set(clipped)], priceBad, phoneBad, broken,
+            over: over.slice(0, 8), clipped: [...new Set(clipped)], priceBad, phoneBad, dateBad, footerBad, broken,
             pairOverlap, fonts: document.fonts.status,
             h1: document.querySelectorAll('h1').length,
             secret: [...document.querySelectorAll('[data-reveal]')].filter(e => !e.classList.contains('is-in')).length
@@ -176,6 +208,8 @@ def layout_checks(browser, url):
         check(f"{tag} nowrap elements not clipped", not m["clipped"], m["clipped"])
         check(f"{tag} prices single line", not m["priceBad"], m["priceBad"])
         check(f"{tag} phones single line", not m["phoneBad"], m["phoneBad"])
+        check(f"{tag} review dates single line", not m["dateBad"], m["dateBad"])
+        check(f"{tag} review footers aligned consistently", not m["footerBad"], m["footerBad"])
         check(f"{tag} images loaded", not m["broken"], m["broken"])
         check(f"{tag} no block overlaps", not m["pairOverlap"], m["pairOverlap"])
         check(f"{tag} fonts loaded", m["fonts"] == "loaded", m["fonts"])
@@ -352,15 +386,26 @@ def interaction_checks(browser, url):
         pg.wait_for_timeout(200)
         check(f"{w}px modal closes after success", not pg.is_visible("#measure-modal"))
 
-        # лайтбокс
+        # лайтбокс: скриншот открывается с нужной картинкой
         pg.evaluate("document.querySelector('.review__shot').scrollIntoView({block:'center'})")
         pg.wait_for_timeout(200)
         pg.click(".review__shot")
-        pg.wait_for_timeout(200)
+        pg.wait_for_timeout(250)
         check(f"{w}px lightbox opens", pg.is_visible("#lightbox"))
+        check(f"{w}px lightbox image matches review",
+              pg.evaluate("(() => { const i = document.querySelector('#lightbox-img'); return i.src.endsWith('images/reviews/vk-anastasia-stolbova.jpg') && i.complete && i.naturalWidth > 0; })()"))
         pg.keyboard.press("Escape")
         pg.wait_for_timeout(200)
         check(f"{w}px lightbox closes", not pg.is_visible("#lightbox"))
+        pg.evaluate("document.querySelector('.review__proof').scrollIntoView({block:'center'})")
+        pg.wait_for_timeout(200)
+        pg.click(".review__proof")
+        pg.wait_for_timeout(250)
+        check(f"{w}px proof lightbox opens with its screenshot",
+              pg.is_visible("#lightbox") and pg.evaluate("(() => { const i = document.querySelector('#lightbox-img'); return i.src.endsWith('images/reviews/vk-anastasia-kirillovykh.jpg') && i.complete && i.naturalWidth > 0; })()"))
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(200)
+        check(f"{w}px proof lightbox closes", not pg.is_visible("#lightbox"))
         ctx.close()
 
     # ---------- мобильное меню ----------

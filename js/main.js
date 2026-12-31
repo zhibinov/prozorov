@@ -358,6 +358,13 @@
     link.addEventListener("click", function (e) {
       e.preventDefault();
       if (!lightbox) return;
+      var href = link.getAttribute("href");
+      var img = $("#lightbox-img", lightbox);
+      var thumb = $("img", link);
+      if (img && href) {
+        img.src = href;
+        img.alt = (thumb && thumb.alt) || link.getAttribute("aria-label") || "Скриншот отзыва";
+      }
       lightbox.hidden = false;
       document.body.classList.add("no-scroll");
       var close = $("[data-lightbox-close]", lightbox);
