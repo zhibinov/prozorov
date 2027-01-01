@@ -63,6 +63,62 @@ def static_checks(url):
     check("local assets exist",
           all((BASE / p).exists() for p in re.findall(r'(?:src|href)="((?!https?:|#|tel:|mailto:)[^"]+)"', html)))
     check("fonts local only", "fonts.googleapis" not in html and "fonts.gstatic" not in css and "fonts.googleapis" not in css)
+    fonts_css = (BASE / "fonts" / "fonts.css").read_text(encoding="utf-8")
+    check("brand font Montserrat local",
+          '--font-d: "Montserrat"' in css and "Cormorant Garamond" not in css
+          and "montserrat-normal-var-cyrillic.woff2" in fonts_css and "montserrat-italic-var-cyrillic.woff2" in fonts_css)
+    check("brand palette from logo",
+          "--ink: #033d4e" in css and "--ink-deep: #022834" in css and "--paper: #faf2db" in css
+          and "--orange: #ea6714" in css and "--amber: #f2a51c" in css)
+    check("hero headline updated to client wording",
+          "Молодой мастер" in html and "с&nbsp;прямыми руками" in html and "без&nbsp;стресса" not in html and "Покажу на" not in html)
+    hero_html = re.search(r'<section class="hero".*?</section>', html, re.S).group(0)
+    hero_points = re.findall(r'<li>\s*<span class="hero__point-icon".*?</li>', hero_html, re.S)
+    hero_visible = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", hero_html)).replace("\xa0", " ").replace("&nbsp;", " ")
+    hero_lead = re.search(r'<p class="hero__lead"[^>]*>(.*?)</p>', html, re.S).group(1)
+    hero_caption = re.search(r'<span class="hero__photo".*?<figcaption>(.*?)</figcaption>', html, re.S)
+    hero_caption = hero_caption.group(1) if hero_caption else ""
+    check("hero advantages enlarged with icons",
+          len(hero_points) == 3 and all("<svg" in p for p in hero_points)
+          and all(t in hero_html for t in ("Замер и смета", "Цена фиксируется", "Работаю сам")))
+    check("hero advantages not duplicated in hero texts",
+          "Работаю сам" not in hero_lead and "фиксированной сметой" not in hero_lead
+          and "без&nbsp;посредников" not in hero_lead and "без посредников" not in hero_lead
+          and "работаю сам" not in hero_caption.lower() and "без&nbsp;посредников" not in hero_caption
+          and hero_visible.count("Работаю сам") == 1 and hero_visible.count("Цена фиксируется") == 1
+          and hero_visible.count("без посредников") == 1)
+    check("logo image in header, mobile menu and footer",
+          html.count('src="images/logo.webp"') >= 3 and '<img class="logo__mark" src="images/logo.webp"' in html
+          and 'href="images/favicon.png"' in html and (BASE / "images" / "logo.webp").exists())
+    check("services block with 4 featured directions",
+          len(re.findall(r'<article class="service-card"', html)) == 4
+          and all(x in html for x in ("3D обои", "Шпаклёвка стен", "Укладка плитки", "Косметический ремонт")))
+    price_rows = re.findall(
+        r'<li>\s*<span class="price-list__name">(.*?)</span>\s*<span class="price-list__price[^"]*">(.*?)</span>\s*</li>',
+        html, re.S)
+    price_names = [re.sub(r"<[^>]+>", "", n).strip() for n, _ in price_rows]
+    price_vals = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", p)).replace("\xa0", " ").replace("&nbsp;", " ").strip() for _, p in price_rows]
+    check("all 9 services listed in price list",
+          len(price_rows) == 9 and price_names == [
+              "Выезд на замер и консультация", "Поклейка обоев", "Снятие обоев", "Шпаклёвка стен",
+              "Шкурка поверхности", "Грунтовка стен", "Укладка плитки", "Штукатурка стен", "Монтаж плинтусов"
+          ], price_names)
+    check("service prices match VK screenshot",
+          price_vals == ["бесплатно", "250 ₽ / м²", "150 ₽ / м²", "300 ₽ / м²", "130 ₽ / м²",
+                         "70 ₽ / м²", "1 200 ₽ / м²", "600 ₽ / м²", "по договорённости"], price_vals)
+    check("old 1500 tile price removed", "1500" not in html and "1&nbsp;500" not in html)
+    story = re.search(r'<div class="about__story".*?</div>', html, re.S)
+    check("about section with story paragraphs",
+          '<section class="about" id="about">' in html and "Обо мне" in html and story is not None
+          and 4 <= len(re.findall(r"<p[ >]", story.group(0))) <= 5)
+    flow_steps = re.findall(r'<li class="flow-step"', html)
+    terms = re.search(r'<ul class="process__terms".*?</ul>', html, re.S)
+    check("process section with 8 steps and terms",
+          '<section class="process" id="process">' in html and len(flow_steps) == 8
+          and all(x in html for x in ("Замер", "Смета", "Договор", "Материалы", "Работа", "Приёмка", "Уборка", "Гарантия"))
+          and terms is not None and len(re.findall(r"<li[ >]", terms.group(0))) == 4)
+    check("section navigation links",
+          all(f'href="{h}"' in html for h in ("#services", "#prices", "#works", "#about", "#process", "#reviews", "#contact")))
     check("json-ld valid", bool(json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1))))
     check("no emoji in html", not re.search(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]", html))
     gl = (BASE / "js" / "galleries.js").read_text(encoding="utf-8")
@@ -189,14 +245,37 @@ def layout_checks(browser, url):
               over.push((el.className && typeof el.className === 'string' ? el.className.split(' ')[0] : el.tagName) + ':' + Math.round(r.left) + '..' + Math.round(r.right));
             }
           });
-          const nowrap = ['.logo__name', '.btn', '.header__phone', '.price-list__price', '.project__meta', '.project__link', '.project__count', '.works__stats li', '.reviews__more b', '.contact__phone', '.mobile-menu__phone', '.gallery__title']; 
+          const nowrap = ['.logo__name', '.btn', '.header__phone', '.price-list__price', '.service-card__price', '.about__badge b', '.about__facts b', '.project__meta', '.project__link', '.project__count', '.works__stats li', '.reviews__more b', '.contact__phone', '.mobile-menu__phone', '.gallery__title'];
           const clipped = [];
           nowrap.forEach(sel => document.querySelectorAll(sel).forEach(el => {
             if (!vis(el)) return;
             if (el.scrollWidth > el.clientWidth + 1) clipped.push(sel);
           }));
+          const titleFit = (() => {
+            const el = document.querySelector('.hero__title');
+            if (!el) return { ok: false };
+            const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+            const lh = parseFloat(s.lineHeight);
+            return { ok: el.scrollWidth <= el.clientWidth + 1 && r.right <= document.documentElement.clientWidth + 1, lines: Math.round(r.height / lh), fs: parseFloat(s.fontSize) };
+          })();
+          const h1Font = getComputedStyle(document.querySelector('h1')).fontFamily;
+          const adv = (() => {
+            const items = [...document.querySelectorAll('.hero__points li')];
+            const parent = document.querySelector('.hero__content');
+            const pr = parent ? parent.getBoundingClientRect() : null;
+            return {
+              count: items.length,
+              icons: document.querySelectorAll('.hero__points .hero__point-icon svg').length,
+              fs: items.length ? Math.min(...items.map(el => parseFloat(getComputedStyle(el.querySelector('b')).fontSize))) : 0,
+              inside: pr ? items.every(el => { const r = el.getBoundingClientRect(); return r.left >= pr.left - 1 && r.right <= pr.right + 1; }) : false
+            };
+          })();
+          const tokens = (() => {
+            const s = getComputedStyle(document.documentElement);
+            return { ink: s.getPropertyValue('--ink').trim(), paper: s.getPropertyValue('--paper').trim(), orange: s.getPropertyValue('--orange').trim(), amber: s.getPropertyValue('--amber').trim() };
+          })();
           const priceBad = [];
-          document.querySelectorAll('.price-list__price').forEach(el => {
+          document.querySelectorAll('.price-list__price, .about__facts b').forEach(el => {
             const fs = parseFloat(getComputedStyle(el).fontSize); const r = el.getBoundingClientRect();
             if (r.height > fs * 1.55) priceBad.push(el.textContent.trim());
           });
@@ -224,6 +303,8 @@ def layout_checks(browser, url):
           const pairOverlap = [];
           const pairs = [
             ['.hero__content', '.hero__visual'], ['.feature__media', '.feature__body'],
+            ['.services__grid', '.price-band'], ['.about__media', '.about__content'],
+            ['.flow', '.process__terms'],
             ['.price-band__head', '.price-list'], ['.reviews__grid > .review--main', '.reviews__side'],
             ['.reviews__side', '.reviews__row'], ['.reviews__grid > .review--main', '.reviews__row'],
             ['.contact__text', '.contact__actions'], ['.section-head', '.feature'],
@@ -239,8 +320,8 @@ def layout_checks(browser, url):
           const root = document.documentElement;
           return {
             sw: root.scrollWidth, cw, sh: root.scrollHeight,
-            over: over.slice(0, 8), clipped: [...new Set(clipped)], priceBad, phoneBad, dateBad, footerBad, broken,
-            pairOverlap, fonts: document.fonts.status,
+            over: over.slice(0, 8), clipped: [...new Set(clipped)],             priceBad, phoneBad, dateBad, footerBad, broken,
+            pairOverlap, fonts: document.fonts.status, titleFit, h1Font, tokens, adv,
             h1: document.querySelectorAll('h1').length,
             secret: [...document.querySelectorAll('[data-reveal]')].filter(e => !e.classList.contains('is-in')).length
           };
@@ -256,6 +337,11 @@ def layout_checks(browser, url):
         check(f"{tag} images loaded", not m["broken"], m["broken"])
         check(f"{tag} no block overlaps", not m["pairOverlap"], m["pairOverlap"])
         check(f"{tag} fonts loaded", m["fonts"] == "loaded", m["fonts"])
+        check(f"{tag} h1 uses Montserrat", "Montserrat" in m["h1Font"], m["h1Font"])
+        check(f"{tag} brand tokens applied", m["tokens"] == {"ink": "#033d4e", "paper": "#faf2db", "orange": "#ea6714", "amber": "#f2a51c"}, m["tokens"])
+        check(f"{tag} hero title fits without clipping", m["titleFit"].get("ok") and 2 <= m["titleFit"].get("lines", 0) <= 4, m["titleFit"])
+        check(f"{tag} hero advantages: 3 icons, larger text, inside column",
+              m["adv"]["count"] == 3 and m["adv"]["icons"] == 3 and m["adv"]["fs"] >= 15 and m["adv"]["inside"], m["adv"])
         check(f"{tag} one h1", m["h1"] == 1)
         check(f"{tag} all reveals shown", m["secret"] == 0, m["secret"])
         check(f"{tag} no js errors", not errors, errors[:2])
@@ -287,6 +373,7 @@ def layout_checks(browser, url):
           return {
             hero: g('.hero__content', '.hero__visual'),
             feature: g('.feature__media', '.feature__body'),
+            about: g('.about__media', '.about__content'),
             worksBottom: Math.round(works.bottom - price.bottom),
             reviewsBottom: Math.round(reviews.bottom - rev.bottom),
             contactTop: Math.round(foot.top - contact.top),
@@ -294,7 +381,7 @@ def layout_checks(browser, url):
           };
         }""")
         # если блоки друг под другом, между ними должен быть зазор
-        for key, min_gap in (("hero", 24), ("feature", 24)):
+        for key, min_gap in (("hero", 24), ("feature", 24), ("about", 24)):
             g = gaps[key]
             if g["dx"] < 10:  # вертикальная раскладка
                 check(f"{tag} {key} stacking gap", g["dy"] >= min_gap, g)
